@@ -49,8 +49,12 @@ public final class ServerModpackHttpServer {
      */
     private volatile boolean handshakeAware;
 
-    /** Current per-client JAR selection; equals {@link #selectedMods} when not filtering. */
-    private volatile Set<String> activeSelectedMods;
+    /**
+     * Per-client JAR selections keyed by client IP address. Two clients connecting at
+     * the same time no longer overwrite each other's selection: each handshake stores
+     * its own entry and each HTTP request resolves the selection for its source IP.
+     */
+    private final ClientSelectionStore clientSelections = new ClientSelectionStore();
 
     public ServerModpackHttpServer(Path modsDirectory, String modpackName, Set<String> selectedMods) {
         if (modpackName == null || !modpackName.matches("[A-Za-z0-9._-]+")
@@ -99,16 +103,20 @@ public final class ServerModpackHttpServer {
     public synchronized void setHandshakeAware(boolean handshakeAware) {
         this.handshakeAware = handshakeAware;
         if (!handshakeAware) {
-            this.activeSelectedMods = Collections.emptySet();
+            clientSelections.clear();
         }
     }
 
     /**
      * Serves only the JAR files required by a specific client, identified by its FML
      * handshake mod list. Called from the handshake hook before Forge kicks the client.
+     *
+     * @param clientKey stable identifier of the connecting client (its IP address), so
+     *                  concurrent clients keep independent selections instead of
+     *                  overwriting a single shared one
      */
-    public synchronized void prepareForClient(Map<String, String> clientMods) {
-        if (!handshakeAware) {
+    public synchronized void prepareForClient(String clientKey, Map<String, String> clientMods) {
+        if (!handshakeAware || clientKey == null) {
             return;
         }
         try {
@@ -116,22 +124,40 @@ public final class ServerModpackHttpServer {
                     modsDirectory, ServerModpackConfig.load(
                             modsDirectory.getParent().resolve("config/automodpack/server-modpack.json")),
                     clientMods);
-            LOGGER.info("AutoModpack will synchronize {} JAR(s) with the connecting client ({} client mods)",
-                    required.size(), clientMods.size());
-            this.activeSelectedMods = required;
+            LOGGER.info("AutoModpack will synchronize {} JAR(s) with the connecting client {} ({} client mods)",
+                    required.size(), clientKey, clientMods.size());
+            clientSelections.put(clientKey, required);
         } catch (Exception e) {
-            LOGGER.warn("Could not select client-specific JARs; serving the preselected set instead", e);
-            this.activeSelectedMods = selectedMods;
+            LOGGER.warn("Could not select client-specific JARs for {}; serving the preselected set instead",
+                    clientKey, e);
+            clientSelections.put(clientKey, selectedMods);
         }
     }
 
-    /** JARs currently servable: the per-client selection when filtering, else the preselection. */
-    private Set<String> currentSelectedMods() {
-        Set<String> active = activeSelectedMods;
-        if (handshakeAware && active != null) {
-            return active;
+    /**
+     * JARs currently servable to the given client: its own per-client selection when
+     * filtering and known, else the preselection.
+     */
+    private Set<String> currentSelectedMods(String clientKey) {
+        if (handshakeAware && clientKey != null) {
+            Set<String> active = clientSelections.get(clientKey);
+            if (active != null) {
+                return active;
+            }
         }
         return selectedMods;
+    }
+
+    /** Stable per-client key from the HTTP connection source address (IP only). */
+    private static String clientKeyOf(HttpExchange exchange) {
+        java.net.SocketAddress remote = exchange.getRemoteAddress();
+        if (remote instanceof InetSocketAddress) {
+            java.net.InetAddress address = ((InetSocketAddress) remote).getAddress();
+            if (address != null) {
+                return address.getHostAddress();
+            }
+        }
+        return remote == null ? null : remote.toString();
     }
 
     public synchronized void stop() {
@@ -152,17 +178,18 @@ public final class ServerModpackHttpServer {
                 return;
             }
 
+            String clientKey = clientKeyOf(exchange);
             String[] segments = exchange.getRequestURI().getRawPath().split("/", -1);
             if (segments.length == 3 && "modpack".equals(segments[1])
                     && modpackName.equals(decodeSegment(segments[2]))) {
-                sendManifest(exchange);
+                sendManifest(exchange, clientKey);
                 return;
             }
 
             if (segments.length == 5 && "file".equals(segments[1])
                     && modpackName.equals(decodeSegment(segments[2]))
                     && "mods".equals(decodeSegment(segments[3]))) {
-                sendModFile(exchange, decodeSegment(segments[4]));
+                sendModFile(exchange, decodeSegment(segments[4]), clientKey);
                 return;
             }
 
@@ -177,16 +204,16 @@ public final class ServerModpackHttpServer {
         }
     }
 
-    private void sendManifest(HttpExchange exchange) throws IOException {
+    private void sendManifest(HttpExchange exchange, String clientKey) throws IOException {
         ConfigManager.ServerModpackContent content = new ConfigManager.ServerModpackContent();
         content.modpackName = modpackName;
 
         Path root = modsDirectory.toRealPath();
-        Set<String> servable = currentSelectedMods();
+        Set<String> servable = currentSelectedMods(clientKey);
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(root)) {
             for (Path entry : entries) {
                 String fileName = entry.getFileName().toString();
-                if (!servable.contains(fileName) || !isServableMod(entry, root)) {
+                if (!servable.contains(fileName) || !isServableMod(entry, root, servable)) {
                     continue;
                 }
 
@@ -203,7 +230,7 @@ public final class ServerModpackHttpServer {
         sendResponse(exchange, 200, manifest, "application/json; charset=UTF-8");
     }
 
-    private void sendModFile(HttpExchange exchange, String fileName) throws IOException {
+    private void sendModFile(HttpExchange exchange, String fileName, String clientKey) throws IOException {
         if (fileName.isEmpty() || fileName.contains("/") || fileName.contains("\\")
                 || ".".equals(fileName) || "..".equals(fileName)
                 || !fileName.toLowerCase(Locale.ROOT).endsWith(".jar")) {
@@ -213,8 +240,9 @@ public final class ServerModpackHttpServer {
 
         Path root = modsDirectory.toRealPath();
         Path candidate = root.resolve(fileName).normalize();
-        if (!currentSelectedMods().contains(fileName) || !candidate.getParent().equals(root)
-                || !isServableMod(candidate, root)) {
+        Set<String> servable = currentSelectedMods(clientKey);
+        if (!servable.contains(fileName) || !candidate.getParent().equals(root)
+                || !isServableMod(candidate, root, servable)) {
             sendResponse(exchange, 404, new byte[0], "text/plain; charset=UTF-8");
             return;
         }
@@ -227,10 +255,10 @@ public final class ServerModpackHttpServer {
         }
     }
 
-    private boolean isServableMod(Path candidate, Path root) throws IOException {
+    private boolean isServableMod(Path candidate, Path root, Set<String> servable) throws IOException {
         if (Files.isSymbolicLink(candidate) || !Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)
                 || !candidate.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")
-                || !currentSelectedMods().contains(candidate.getFileName().toString())) {
+                || !servable.contains(candidate.getFileName().toString())) {
             return false;
         }
 
