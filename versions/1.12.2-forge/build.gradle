@@ -1,0 +1,131 @@
+apply plugin: 'net.minecraftforge.gradle'
+
+sourceCompatibility = targetCompatibility = '1.8'
+
+version = project.property('mod_version')
+group = project.property('mod_group')
+archivesBaseName = project.property('mod_id') + '-1.12.2-forge'
+
+repositories {
+    mavenCentral()
+    maven { url = "https://maven.minecraftforge.net/" }
+    maven { url = "https://files.minecraftforge.net/maven/" }
+}
+
+minecraft {
+    mappings channel: 'stable', version: '39-1.12'
+
+    runs {
+        client {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
+            property 'forge.logging.console.level', 'debug'
+            jvmArgs = ['-Xmx2G']
+        }
+        server {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
+            property 'forge.logging.console.level', 'debug'
+        }
+    }
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.12.2-14.23.5.2864'
+    implementation 'org.apache.logging.log4j:log4j-core:2.8.1'
+    implementation 'com.google.code.gson:gson:2.8.0'
+    implementation 'io.netty:netty-all:4.1.9.Final'
+    implementation project(":core")
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.9.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.google.code.gson:gson:2.8.0'
+    testRuntimeOnly 'org.apache.logging.log4j:log4j-core:2.8.1'
+}
+
+compileJava {
+    dependsOn ':core:shadowJar'
+    sourceCompatibility = targetCompatibility = '1.8'
+    options.encoding = 'UTF-8'
+}
+
+compileJava {
+    sourceCompatibility = targetCompatibility = '1.8'
+    options.encoding = 'UTF-8'
+}
+
+test {
+    useJUnitPlatform()
+}
+
+jar {
+    archiveFileName = archivesBaseName + '.jar'
+    duplicatesStrategy = 'exclude'
+    finalizedBy 'reobfJar'
+    
+    manifest {
+        attributes(
+            'Specification-Title': 'AutoModpack',
+            'Specification-Vendor': 'Skidam',
+            'Specification-Version': project.version,
+            'Implementation-Title': 'AutoModpack',
+            'Implementation-Vendor': 'Skidam',
+            'Implementation-Version': project.version,
+            'FMLCorePlugin': 'pl.skidam.automodpack_loader_core_forge.ForgeLoadingPlugin',
+            'FMLCorePluginContainsFMLMod': 'true'
+        )
+    }
+    
+    from('src/main/resources') {
+        exclude '**/*.class'
+    }
+}
+
+task verifyForgeJar(dependsOn: 'reobfJar') {
+    doLast {
+        def archive = jar.archiveFile.get().asFile
+        def zip = new java.util.zip.ZipFile(archive)
+
+        try {
+            def requiredEntries = [
+                'pl/skidam/automodpack_loader_core_forge/AutoModpackForgeMod.class',
+                'pl/skidam/automodpack_loader_core_forge/ForgeLoadingPlugin.class',
+                'pl/skidam/automodpack_loader_core_forge/CommonProxy.class',
+                'pl/skidam/automodpack_loader_core_forge/ClientProxy.class',
+                'mcmod.info',
+                'META-INF/MANIFEST.MF'
+            ]
+
+            requiredEntries.each { entryName ->
+                if (zip.getEntry(entryName) == null) {
+                    throw new GradleException("Forge mod JAR is missing ${entryName}")
+                }
+            }
+
+            def manifestEntry = zip.getEntry('META-INF/MANIFEST.MF')
+            def manifest = new java.util.jar.Manifest(zip.getInputStream(manifestEntry))
+            def attributes = manifest.mainAttributes
+            if (attributes.getValue('FMLCorePlugin') != 'pl.skidam.automodpack_loader_core_forge.ForgeLoadingPlugin' ||
+                    attributes.getValue('FMLCorePluginContainsFMLMod') != 'true') {
+                throw new GradleException('Forge mod JAR is missing the coremod/mod manifest attributes')
+            }
+
+            def metadata = zip.getInputStream(zip.getEntry('mcmod.info')).getText('UTF-8')
+            if (!metadata.contains('"modid": "automodpack"')) {
+                throw new GradleException('Forge mod JAR metadata does not declare the automodpack mod id')
+            }
+
+            def syncClass = zip.getEntry('pl/skidam/automodpack_loader_core_forge/client/ServerModpackSyncManager.class')
+            if (syncClass == null) {
+                throw new GradleException('Forge mod JAR is missing the client synchronization manager')
+            }
+            def classBytes = new String(zip.getInputStream(syncClass).bytes, 'ISO-8859-1')
+            if (!classBytes.contains('func_71410_x') || !classBytes.contains('field_71412_D')) {
+                throw new GradleException('Forge mod JAR is not reobfuscated for production')
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+check.dependsOn verifyForgeJar

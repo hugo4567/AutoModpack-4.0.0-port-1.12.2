@@ -1,0 +1,7 @@
+include(":core")
+// include(":loader-core") - disabled for 1.12.2-forge build (has its own implementation)
+// project(":loader-core").projectDir = file("loader/core")
+// project(":loader-core").buildFileName = "loader-core.gradle.kts"
+
+include(":versions:1.12.2-forge")
+project(":versions:1.12.2-forge").projectDir = file("versions/1.12.2-forge")

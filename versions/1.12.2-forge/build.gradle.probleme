@@ -1,0 +1,143 @@
+// Fichier build.gradle pour la version 1.12.2-forge avec inclusion des dépendances
+apply plugin: 'java'
+
+// Définition des propriétés du projet directement sans dépendre de gradle.properties
+version = '4.0.0-beta13-for-1.12.2'
+group = 'pl.skidam'
+archivesBaseName = 'automodpack'
+
+// Configuration Java 8
+sourceCompatibility = targetCompatibility = '1.8'
+compileJava {
+    sourceCompatibility = targetCompatibility = '1.8'
+    options.encoding = 'UTF-8'
+}
+
+// Repositories pour les dépendances
+repositories {
+    maven { url = "https://maven.minecraftforge.net/" }
+    maven { url = "https://files.minecraftforge.net/maven/" }
+    maven { url = "https://libraries.minecraft.net/" }
+    maven { url = "https://repo.maven.apache.org/maven2/" }
+    maven { url = "https://repo.spongepowered.org/repository/maven-public/" }
+    mavenCentral()
+    flatDir {
+        dirs '../../core/build/libs'
+    }
+}
+
+configurations {
+    embed
+    compile.extendsFrom(embed)
+}
+
+dependencies {
+    // Dépendances nécessaires pour la compilation uniquement
+    compileOnly "net.minecraftforge:forge:1.12.2-14.23.5.2864:universal"
+    compileOnly "org.apache.logging.log4j:log4j-api:2.8.1"
+    compileOnly "org.apache.logging.log4j:log4j-core:2.8.1"
+    
+    // Dépendances à inclure dans le JAR final
+    embed "com.google.code.gson:gson:2.8.0"
+    embed "io.netty:netty-all:4.1.9.Final"
+    embed "com.moandjiezana.toml:toml4j:0.7.2"
+    embed name: "automodpack-core-4.0.0-beta13"
+}
+
+// Tâche pour générer le fichier JAR du mod
+jar {
+    manifest {
+        attributes(
+            'Manifest-Version': '1.0',
+            'FMLCorePlugin': 'pl.skidam.automodpack_loader_core_forge.ForgeLoadingPlugin',
+            'ForceLoadAsMod': 'true'
+        )
+    }
+    
+    // Exclusion des doublons
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    
+    // Inclusion des classes compilées
+    from sourceSets.main.output
+    
+    // Inclusion des dépendances
+    from {
+        configurations.embed.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    
+    from('src/main/resources') {
+        include '**/*'
+        // Remplacement des variables dans mcmod.info
+        filesMatching('mcmod.info') {
+            expand([
+                'version': project.version,
+                'mcversion': '1.12.2'
+            ])
+        }
+    }
+    
+    // Exclure les fichiers source .java (ne garder que les .class)
+    exclude '**/*.java'
+    
+    // Exclure les fichiers de META-INF des dépendances qui peuvent causer des conflits
+    exclude 'META-INF/maven/**'
+    exclude 'META-INF/LICENSE'
+    exclude 'META-INF/LICENSE.txt'
+    exclude 'META-INF/NOTICE'
+    exclude 'META-INF/NOTICE.txt'
+}
+
+// Tâche pour compiler le code Java et les ressources
+task buildMod {
+    dependsOn 'jar'
+    
+    doLast {
+        println "=============================================="
+        println "Build AutoModpack 1.12.2 terminé avec succès!"
+        println "Le fichier JAR du mod est disponible dans: ${jar.archivePath}"
+        println "=============================================="
+    }
+}
+
+// Tâche pour afficher les informations de compilation
+task info {
+    doLast {
+        println "=== Informations sur la compilation ==="
+        println "Version: ${version}"
+        println "Group: ${group}"
+        println "ArchivesBaseName: ${archivesBaseName}"
+        println "JAR sera créé à: ${jar.archivePath}"
+        println "=== Fin des informations ==="
+    }
+}
+
+// S'exécute avant chaque build pour afficher les informations
+buildMod.dependsOn info
+}
+
+// Tâche pour compiler le code Java et les ressources
+task buildMod {
+    dependsOn 'jar'
+    
+    doLast {
+        println "=============================================="
+        println "Build AutoModpack 1.12.2 terminé avec succès!"
+        println "Le fichier JAR du mod est disponible dans: ${jar.archivePath}"
+        println "=============================================="
+    }
+}
+
+// Tâche pour afficher les informations de compilation
+task info {
+    doLast {
+        println "=== Informations sur la compilation ==="
+        println "Version: ${version}"
+        println "Group: ${group}"
+        println "ArchivesBaseName: ${archivesBaseName}"
+        println "JAR sera créé à: ${jar.archivePath}"
+        println "=== Fin des informations ==="
+    }
+}
+
+// S'exécute avant chaque build pour afficher les informations
+buildMod.dependsOn info

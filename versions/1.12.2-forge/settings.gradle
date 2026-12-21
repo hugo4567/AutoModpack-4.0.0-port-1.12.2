@@ -1,0 +1,20 @@
+// Configuration simplifiée pour un projet indépendant
+rootProject.name = 'automodpack-1.12.2-forge'
+
+// Configure source sets
+gradle.beforeProject { project ->
+    project.plugins.withId('java') {
+        project.sourceSets {
+            main {
+                java {
+                    srcDirs = ['src/main/java']
+                }
+                resources {
+                    srcDirs = ['src/main/resources']
+                }
+                output.resourcesDir = 'build/classes/java/main'
+            }
+        }
+
+    }
+}

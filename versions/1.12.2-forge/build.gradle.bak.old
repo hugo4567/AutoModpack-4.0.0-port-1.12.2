@@ -1,0 +1,950 @@
+// Fichier build.gradle pour la version 1.12.2-forge avec inclusion des dépendances
+apply plugin: 'java'
+
+// Tenter d'appliquer ForgeGradle si disponible
+try {
+    apply plugin: 'net.minecraftforge.gradle.forge'
+    println "ForgeGradle appliqué avec succès!"
+} catch (Exception e) {
+    println "ForgeGradle non disponible: ${e.getMessage()}"
+    println "Les fonctions de développement avancées seront limitées."
+    println "Pour activer ForgeGradle, consultez la documentation: https://mcforge.readthedocs.io/en/latest/gettingstarted/"
+}
+
+// Définition des propriétés du projet depuis gradle.properties
+version = project.getProperty('mod_version')
+group = project.getProperty('mod_group')
+archivesBaseName = project.getProperty('mod_id')
+
+// Charger la configuration ForgeGradle si présente
+def forgeGradleConfig = new File("$projectDir/forge.gradle")
+if (forgeGradleConfig.exists() && project.plugins.findPlugin("net.minecraftforge.gradle.forge") != null) {
+    apply from: 'forge.gradle'
+}
+
+// Configuration Java 8
+sourceCompatibility = targetCompatibility = '1.8'
+compileJava {
+    sourceCompatibility = targetCompatibility = '1.8'
+    options.encoding = 'UTF-8'
+}
+
+// Repositories pour les dépendances
+repositories {
+    maven { url = "https://maven.minecraftforge.net/" }
+    maven { url = "https://files.minecraftforge.net/maven/" }
+    maven { url = "https://libraries.minecraft.net/" }
+    maven { url = "https://repo.maven.apache.org/maven2/" }
+    maven { url = "https://repo.spongepowered.org/repository/maven-public/" }
+    mavenCentral()
+    flatDir {
+        dirs '../../core/build/libs'
+    }
+}
+
+configurations {
+    embed
+    compile.extendsFrom(embed)
+}
+
+dependencies {
+    // Dépendances nécessaires pour la compilation uniquement
+    compileOnly "net.minecraftforge:forge:1.12.2-14.23.5.2864:universal"
+    compileOnly "org.apache.logging.log4j:log4j-api:2.8.1"
+    compileOnly "org.apache.logging.log4j:log4j-core:2.8.1"
+    
+    // Dépendances à inclure dans le JAR final
+    embed "com.google.code.gson:gson:2.8.0"
+    embed "io.netty:netty-all:4.1.9.Final"
+    embed "com.moandjiezana.toml:toml4j:0.7.2"
+    embed name: "automodpack-core-4.0.0-beta13"
+}
+
+// Tâche pour générer le fichier JAR du mod
+jar {
+    manifest {
+        attributes(
+            'Manifest-Version': '1.0',
+            'FMLCorePlugin': 'pl.skidam.automodpack_loader_core_forge.ForgeLoadingPlugin',
+            'ForceLoadAsMod': 'true'
+        )
+    }
+    
+    // Exclusion des doublons
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    
+    // Inclusion des classes compilées
+    from sourceSets.main.output
+    
+    // Inclusion des dépendances
+    from {
+        configurations.embed.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    
+    from('src/main/resources') {
+        include '**/*'
+        // Remplacement des variables dans mcmod.info
+        filesMatching('mcmod.info') {
+            expand([
+                'version': project.version,
+                'mcversion': '1.12.2'
+            ])
+        }
+    }
+    
+    // Exclure les fichiers source .java (ne garder que les .class)
+    exclude '**/*.java'
+    
+    // Exclure les fichiers de META-INF des dépendances qui peuvent causer des conflits
+    exclude 'META-INF/maven/**'
+    exclude 'META-INF/LICENSE'
+    exclude 'META-INF/LICENSE.txt'
+    exclude 'META-INF/NOTICE'
+    exclude 'META-INF/NOTICE.txt'
+}
+
+// Tâche pour compiler le code Java et les ressources
+task buildMod {
+    dependsOn 'jar'
+    
+    doLast {
+        println "=============================================="
+        println "Build AutoModpack 1.12.2 terminé avec succès!"
+        println "Le fichier JAR du mod est disponible dans: ${jar.archivePath}"
+        println "=============================================="
+    }
+}
+
+// Tâche pour afficher les informations de compilation
+task info {
+    doLast {
+        println "=== Informations sur la compilation ==="
+        println "Version: ${version}"
+        println "Group: ${group}"
+        println "ArchivesBaseName: ${archivesBaseName}"
+        println "JAR sera créé à: ${jar.archivePath}"
+        println "=== Fin des informations ==="
+    }
+}
+
+// S'exécute avant chaque build pour afficher les informations
+buildMod.dependsOn info
+
+// Définition du chemin vers le dossier des mods de Minecraft
+def minecraftModsDir = "${System.getProperty('user.home')}/.minecraft/mods/1.12.2"
+
+// Tâche pour installer le mod dans le dossier des mods de Minecraft
+task installToMinecraft(dependsOn: jar) {
+    description = "Installe le mod compilé dans le dossier des mods de Minecraft"
+    group = "minecraft"
+    
+    doLast {
+        def modFile = jar.archivePath
+        def modsDir = new File(minecraftModsDir)
+        
+        // Création du dossier des mods s'il n'existe pas
+        if (!modsDir.exists()) {
+            println "Création du dossier des mods: ${modsDir}"
+            modsDir.mkdirs()
+        }
+        
+        // Copie du fichier JAR vers le dossier des mods
+        copy {
+            from modFile
+            into modsDir
+        }
+        
+        println "=============================================="
+        println "Installation terminée!"
+        println "Le mod a été copié vers: ${modsDir}/${modFile.name}"
+        println "=============================================="
+    }
+}
+
+// Tâche pour vérifier et configurer Java 8
+task setupJava8 {
+    description = "Vérifie si Java 8 est disponible et le configure pour le serveur"
+    group = "minecraft"
+    
+    doLast {
+        def javaVersion = System.getProperty('java.version')
+        println "Version Java actuelle: ${javaVersion}"
+        
+        // Vérifier si la version actuelle est Java 8
+        if (javaVersion.startsWith('1.8')) {
+            println "Vous utilisez déjà Java 8, parfait pour Forge 1.12.2!"
+        } else {
+            println "⚠️ ATTENTION: Vous n'utilisez pas Java 8!"
+            println "Forge 1.12.2 nécessite Java 8 pour fonctionner correctement."
+            println "Les versions plus récentes de Java peuvent causer des problèmes."
+            
+            // Vérifier Java 8 dans les emplacements communs
+            def java8Locations = [
+                'C:\\Program Files\\Java\\jdk1.8.0_',
+                'C:\\Program Files\\Java\\jre1.8.0_',
+                'C:\\Program Files (x86)\\Java\\jdk1.8.0_',
+                'C:\\Program Files (x86)\\Java\\jre1.8.0_',
+                "${System.getProperty('user.home')}\\jdk8"
+            ]
+            
+            def java8Found = false
+            java8Locations.each { location ->
+                def javaDir = new File(location)
+                if (javaDir.exists()) {
+                    println "✓ Java 8 trouvé à: ${javaDir}"
+                    java8Found = true
+                    
+                    // Suggestion pour gradle.properties
+                    println "Pour utiliser cette version avec Gradle, ajoutez ce qui suit à votre gradle.properties:"
+                    println "org.gradle.java.home=${javaDir}"
+                }
+            }
+            
+            if (!java8Found) {
+                println "❌ Java 8 non trouvé sur votre système."
+                println "Téléchargez et installez Java 8 depuis:"
+                println "https://adoptium.net/temurin/releases/?version=8"
+                println "ou"
+                println "https://www.oracle.com/java/technologies/javase/javase8-archive-downloads.html"
+            }
+        }
+    }
+}
+
+// Alternative pour ceux qui utilisent un launcher personnalisé (comme MultiMC ou Prism)
+task installToCustomLauncher {
+    description = "Installe le mod compilé dans un dossier de mods personnalisé"
+    group = "minecraft"
+    
+    doLast {
+        def customModsDir = project.hasProperty('customModsDir') ? project.getProperty('customModsDir') : null
+        
+        if (customModsDir == null) {
+            throw new GradleException("Vous devez spécifier le chemin vers le dossier des mods avec -PcustomModsDir=/chemin/vers/dossier/mods")
+        }
+        
+        def modFile = jar.archivePath
+        def modsDir = new File(customModsDir)
+        
+        // Création du dossier des mods s'il n'existe pas
+        if (!modsDir.exists()) {
+            println "Création du dossier des mods: ${modsDir}"
+            modsDir.mkdirs()
+        }
+        
+        // Copie du fichier JAR vers le dossier des mods
+        copy {
+            from modFile
+            into modsDir
+        }
+        
+        println "=============================================="
+        println "Installation terminée!"
+        println "Le mod a été copié vers: ${modsDir}/${modFile.name}"
+        println "=============================================="
+    }
+}
+
+// Tâche pour démarrer un serveur Minecraft avec le mod installé
+task runServer(dependsOn: installToMinecraft) {
+    description = "Démarre un serveur Minecraft avec le mod installé"
+    group = "minecraft"
+    
+    doLast {
+        // Création du dossier pour le serveur
+        def serverDir = new File("run/server")
+        serverDir.mkdirs()
+        
+        // Affichage de la version de Java utilisée
+        println "Java utilisé pour Gradle: ${System.getProperty('java.version')}"
+        println "Chemin Java pour Gradle: ${System.getProperty('org.gradle.java.home')}"
+        
+        // Téléchargement du fichier installateur Forge 1.12.2 s'il n'existe pas déjà
+        def forgeInstaller = new File(serverDir, "forge-1.12.2-14.23.5.2864-installer.jar")
+        if (!forgeInstaller.exists()) {
+            println "Téléchargement de l'installateur Forge 1.12.2..."
+            
+            // URL de l'installateur Forge 1.12.2
+            def forgeUrl = "https://maven.minecraftforge.net/net/minecraftforge/forge/1.12.2-14.23.5.2864/forge-1.12.2-14.23.5.2864-installer.jar"
+            
+            // Téléchargement du fichier
+            ant.get(src: forgeUrl, dest: forgeInstaller)
+            
+            println "Téléchargement de l'installateur terminé!"
+        }
+        
+        // Installation du serveur Forge si nécessaire
+        def serverJar = new File(serverDir, "forge-1.12.2-14.23.5.2864-universal.jar")
+        def minecraftServerJar = new File(serverDir, "minecraft_server.1.12.2.jar")
+        def librariesDir = new File(serverDir, "libraries")
+        
+        if (!serverJar.exists() || !minecraftServerJar.exists() || !librariesDir.exists()) {
+            println "Installation du serveur Forge 1.12.2..."
+            
+            // Exécution de l'installateur en mode serveur
+            def installCommand = "java -jar \"${forgeInstaller.absolutePath}\" --installServer \"${serverDir.absolutePath}\""
+            
+            // Exécution de la commande
+            def proc = installCommand.execute(null, serverDir)
+            proc.consumeProcessOutput(System.out, System.err)
+            proc.waitFor()
+            
+            println "Installation du serveur Forge terminée!"
+        }
+        
+        // Téléchargement des bibliothèques supplémentaires si nécessaire
+        def launchwrapperJar = new File(librariesDir, "net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar")
+        if (!launchwrapperJar.exists()) {
+            def launchwrapperDir = new File(librariesDir, "net/minecraft/launchwrapper/1.12")
+            launchwrapperDir.mkdirs()
+            
+            println "Téléchargement de launchwrapper-1.12.jar..."
+            def launchwrapperUrl = "https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar"
+            ant.get(src: launchwrapperUrl, dest: launchwrapperJar)
+            println "Téléchargement de launchwrapper terminé!"
+        }        // Création d'un script pour démarrer le serveur avec toutes les bibliothèques
+        def startScript = new File(serverDir, "start_server.bat")
+        def javaHome = System.getProperty('org.gradle.java.home')
+        def javaPath = javaHome ? "${javaHome.replace('\\', '\\\\')}\\bin\\java" : "java"
+        
+        startScript.text = """@echo off
+echo Démarrage du serveur Minecraft 1.12.2 avec Forge et AutoModpack
+echo Acceptez l'EULA en modifiant le fichier eula.txt après le premier démarrage
+echo ATTENTION: Forge 1.12.2 nécessite Java 8. Assurez-vous que Java 8 est installé.
+
+REM Utilisation explicite de Java 8 pour la compatibilité
+set JAVA_PATH=${javaPath}
+echo Utilisation de Java: %JAVA_PATH%
+
+REM Initialisation des variables
+set MINECRAFT_JAR=minecraft_server.1.12.2.jar
+set FORGE_JAR=forge-1.12.2-14.23.5.2864-universal.jar
+set LIBRARIES_DIR=libraries
+
+REM Démarrage du serveur avec les bonnes options
+"%JAVA_PATH%" -Xmx2G -Xms1G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=100 -XX:+DisableExplicitGC -XX:TargetSurvivorRatio=90 -XX:G1NewSizePercent=50 -XX:G1MaxNewSizePercent=80 -XX:G1MixedGCLiveThresholdPercent=35 -XX:+AlwaysPreTouch -XX:+ParallelRefProcEnabled -Dforge.logging.console.level=info -jar %FORGE_JAR% nogui
+
+pause
+"""
+          // Création d'une version alternative du script de démarrage
+        def startScriptWithJava8 = new File(serverDir, "start_server_with_java8.bat")
+        startScriptWithJava8.text = """@echo off
+echo Démarrage du serveur Minecraft 1.12.2 avec Forge et AutoModpack
+echo Acceptez l'EULA en modifiant le fichier eula.txt après le premier démarrage
+echo ATTENTION: Forge 1.12.2 nécessite Java 8. Ce script tentera de trouver Java 8 automatiquement.
+
+REM Tentative de localisation de Java 8
+set JAVA8_PATH=
+
+REM Vérifier les chemins habituels
+if exist "C:\\Program Files\\Java\\jdk1.8.0_*\\bin\\java.exe" (
+    for /d %%i in ("C:\\Program Files\\Java\\jdk1.8.0_*") do set JAVA8_PATH=%%i\\bin\\java.exe
+)
+
+if exist "C:\\Program Files\\Java\\jre1.8.0_*\\bin\\java.exe" (
+    for /d %%i in ("C:\\Program Files\\Java\\jre1.8.0_*") do set JAVA8_PATH=%%i\\bin\\java.exe
+)
+
+if exist "C:\\Program Files (x86)\\Java\\jdk1.8.0_*\\bin\\java.exe" (
+    for /d %%i in ("C:\\Program Files (x86)\\Java\\jdk1.8.0_*") do set JAVA8_PATH=%%i\\bin\\java.exe
+)
+
+REM Si Java_Home est défini, l'utiliser comme fallback
+if defined JAVA_HOME (
+    if exist "%JAVA_HOME%\\bin\\java.exe" (
+        set JAVA8_PATH=%JAVA_HOME%\\bin\\java.exe
+    )
+)
+
+if not defined JAVA8_PATH (
+    echo Java 8 non trouvé! Veuillez installer Java 8 ou spécifier manuellement le chemin.
+    echo Tentative avec la version Java par défaut...
+    set JAVA8_PATH=java
+)
+
+echo Utilisation de Java: %JAVA8_PATH%
+
+REM Initialisation des variables
+set MINECRAFT_JAR=minecraft_server.1.12.2.jar
+set FORGE_JAR=forge-1.12.2-14.23.5.2864-universal.jar
+set LIBRARIES_DIR=libraries
+
+REM Démarrage du serveur en mode console (sans GUI)
+"%JAVA8_PATH%" -Xmx2G -Xms1G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=100 -XX:+DisableExplicitGC -XX:TargetSurvivorRatio=90 -XX:G1NewSizePercent=50 -XX:G1MaxNewSizePercent=80 -XX:G1MixedGCLiveThresholdPercent=35 -XX:+AlwaysPreTouch -XX:+ParallelRefProcEnabled -Dforge.logging.console.level=info -jar %FORGE_JAR% nogui
+
+pause
+"""
+          // Création d'un fichier README pour expliquer comment démarrer le serveur
+        def readmeFile = new File(serverDir, "README.txt")
+        readmeFile.text = """SERVEUR MINECRAFT FORGE 1.12.2 AVEC AUTOMODPACK
+==============================================
+
+Ce serveur est configuré pour exécuter Minecraft 1.12.2 avec Forge et le mod AutoModpack.
+
+IMPORTANT: Minecraft Forge 1.12.2 nécessite Java 8 pour fonctionner correctement.
+           Les versions plus récentes de Java (Java 9+) ne sont PAS compatibles.
+
+INSTRUCTIONS DE DÉMARRAGE:
+-------------------------
+
+1. Assurez-vous que Java 8 est installé sur votre système.
+   Vous pouvez le télécharger depuis: https://www.oracle.com/java/technologies/javase/javase8-archive-downloads.html
+   (AdoptOpenJDK 8 est également une bonne alternative: https://adoptium.net/)
+
+2. Démarrez le serveur en utilisant l'un des scripts suivants:
+   - start_server.bat - Utilise Java configuré dans votre fichier gradle.properties
+   - start_server_with_java8.bat - Tente de trouver Java 8 automatiquement
+   - start_server_with_gui.bat - Démarre le serveur avec l'interface graphique (GUI)
+
+3. Lors du premier démarrage, le serveur vous demandera d'accepter l'EULA:
+   - Ouvrez le fichier 'eula.txt' qui est créé
+   - Changez 'eula=false' en 'eula=true'
+   - Redémarrez le serveur
+
+RÉSOLUTION DES PROBLÈMES:
+------------------------
+
+Si vous voyez une erreur ClassCastException concernant URLClassLoader, 
+c'est parce que vous utilisez une version de Java plus récente que Java 8.
+
+Si vous voyez l'erreur 'ClassNotFoundException: net.minecraft.launchwrapper.Launch', 
+c'est parce que certaines bibliothèques sont manquantes. Exécutez à nouveau la tâche 
+Gradle 'runServer' pour réinstaller toutes les dépendances.
+
+PERSONNALISATION:
+---------------
+
+Pour ajouter d'autres mods, placez simplement leurs fichiers JAR dans le dossier 'mods'.
+"""
+          // Création d'un script pour démarrer le serveur avec interface graphique
+        def startServerWithGuiFile = new File(serverDir, "start_server_with_gui.bat")
+        startServerWithGuiFile.text = """@echo off
+REM Script de démarrage avec interface graphique pour le serveur Minecraft Forge 1.12.2 avec AutoModpack
+
+REM Tentative de localisation de Java 8
+set JAVA8_PATH=
+
+REM Vérifier les chemins habituels
+if exist "C:\\Program Files\\Java\\jdk1.8.0_*\\bin\\java.exe" (
+    for /d %%i in ("C:\\Program Files\\Java\\jdk1.8.0_*") do set JAVA8_PATH=%%i\\bin\\java.exe
+)
+
+if exist "C:\\Program Files\\Java\\jre1.8.0_*\\bin\\java.exe" (
+    for /d %%i in ("C:\\Program Files\\Java\\jre1.8.0_*") do set JAVA8_PATH=%%i\\bin\\java.exe
+)
+
+if exist "C:\\Program Files (x86)\\Java\\jdk1.8.0_*\\bin\\java.exe" (
+    for /d %%i in ("C:\\Program Files (x86)\\Java\\jdk1.8.0_*") do set JAVA8_PATH=%%i\\bin\\java.exe
+)
+
+REM Si Java_Home est défini, l'utiliser comme fallback
+if defined JAVA_HOME (
+    if exist "%JAVA_HOME%\\bin\\java.exe" (
+        set JAVA8_PATH=%JAVA_HOME%\\bin\\java.exe
+    )
+)
+
+if not defined JAVA8_PATH (
+    echo Java 8 non trouvé! Veuillez installer Java 8 ou spécifier manuellement le chemin.
+    echo Tentative avec la version Java par défaut...
+    set JAVA8_PATH=java
+)
+
+echo Utilisation de Java: %JAVA8_PATH%
+
+REM Initialisation des variables
+set MINECRAFT_JAR=minecraft_server.1.12.2.jar
+set FORGE_JAR=forge-1.12.2-14.23.5.2864-universal.jar
+set LIBRARIES_DIR=libraries
+
+REM Démarrage du serveur avec interface graphique
+"%JAVA8_PATH%" -Xmx2G -Xms1G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=100 -XX:+DisableExplicitGC -XX:TargetSurvivorRatio=90 -XX:G1NewSizePercent=50 -XX:G1MaxNewSizePercent=80 -XX:G1MixedGCLiveThresholdPercent=35 -XX:+AlwaysPreTouch -XX:+ParallelRefProcEnabled -Dforge.logging.console.level=info -jar %FORGE_JAR%
+
+pause
+"""          // Création du dossier mods si nécessaire
+        def serverModsDir = new File(serverDir, "mods")
+        serverModsDir.mkdirs()
+          
+          // Copie du mod dans le dossier mods du serveur
+        copy {
+            from jar.archivePath
+            into serverModsDir
+        }
+        
+        println "=============================================="
+        println "Configuration du serveur terminée!"
+        println "Le serveur est installé dans: ${serverDir}"
+        println "Démarrage du serveur..."
+        println "=============================================="
+        
+        // Création du fichier eula.txt accepté automatiquement
+        def eulaFile = new File(serverDir, "eula.txt")
+        eulaFile.text = """#By changing the setting below to TRUE you are indicating your agreement to our EULA (https://account.mojang.com/documents/minecraft_eula).
+#${new Date()}
+eula=true
+"""          // Démarrage automatique du serveur
+        println "Démarrage du serveur Minecraft en mode console (sans GUI)..."
+        // javaPath a déjà été défini plus haut dans le script
+        def serverProcess = """${javaPath} -Xmx2G -Xms1G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=100 -XX:+DisableExplicitGC -XX:TargetSurvivorRatio=90 -XX:G1NewSizePercent=50 -XX:G1MaxNewSizePercent=80 -XX:G1MixedGCLiveThresholdPercent=35 -XX:+AlwaysPreTouch -XX:+ParallelRefProcEnabled -Dforge.logging.console.level=info -jar "${serverJar.absolutePath}" nogui""".execute(null, serverDir)
+        
+        // Redirection de la sortie du serveur vers la console Gradle
+        def out = new StringBuffer()
+        def err = new StringBuffer()
+        serverProcess.consumeProcessOutput(out, err)
+        
+        // Afficher la sortie en temps réel
+        Thread.start {
+            while (serverProcess.isAlive()) {
+                if (out.size() > 0) {
+                    print out
+                    out.delete(0, out.size())
+                }
+                if (err.size() > 0) {
+                    print err
+                    err.delete(0, err.size())
+                }
+                sleep(100)
+            }
+        }
+        
+        // Attendre que le serveur démarre complètement avant de terminer la tâche
+        println "Serveur Minecraft démarré! Appuyez sur Ctrl+C pour arrêter."
+        serverProcess.waitFor()
+        
+        println "=============================================="
+        println "Le serveur s'est arrêté."
+        println "=============================================="
+    }
+}
+
+// Définir la dépendance APRÈS que la tâche est définie
+runServer.dependsOn setupJava8
+
+// Tâche pour démarrer un client Minecraft avec le mod installé
+task runClient(dependsOn: installToMinecraft) {
+    description = "Démarre un client Minecraft avec le mod installé"
+    group = "minecraft"
+    
+    doLast {
+        // Création du dossier pour le client
+        def clientDir = new File("run/client")
+        clientDir.mkdirs()
+        
+        // Affichage de la version de Java utilisée
+        println "Java utilisé pour Gradle: ${System.getProperty('java.version')}"
+        println "Chemin Java pour Gradle: ${System.getProperty('org.gradle.java.home')}"
+        
+        // Vérification de Java 8
+        def javaVersion = System.getProperty('java.version')
+        if (!javaVersion.startsWith('1.8')) {
+            println "⚠️ ATTENTION: Forge 1.12.2 nécessite Java 8, mais vous utilisez: ${javaVersion}"
+            println "Le client pourrait ne pas démarrer correctement."
+        }
+        
+        // Téléchargement des fichiers nécessaires pour ForgeGradle
+        def forgeGradleDir = new File("$projectDir/.gradle/minecraft")
+        forgeGradleDir.mkdirs()
+        
+        println "=============================================="
+        println "Configuration du client Minecraft..."
+        println "=============================================="
+        
+        // Copie du mod dans le dossier des mods du client Minecraft
+        println "Installation du mod dans ~/.minecraft/mods/1.12.2"
+        
+        // Création d'un script pour lancer le client Minecraft
+        def launchScript = new File(clientDir, "launch_minecraft_client.bat")
+        def javaHome = System.getProperty('org.gradle.java.home')
+        def javaPath = javaHome ? "${javaHome.replace('\\', '\\\\')}\\bin\\java" : "java"
+        
+        launchScript.text = """@echo off
+echo Lancement du client Minecraft 1.12.2 avec Forge et AutoModpack
+echo ATTENTION: Forge 1.12.2 nécessite Java 8. Assurez-vous que Java 8 est utilisé.
+
+REM Configuration des variables Java
+set JAVA_PATH=${javaPath}
+echo Utilisation de Java: %JAVA_PATH%
+
+REM Variables du client Minecraft
+set MC_VERSION=1.12.2
+set FORGE_VERSION=14.23.5.2864
+set MC_DIR=%APPDATA%\\.minecraft
+set MODS_DIR=%MC_DIR%\\mods\\%MC_VERSION%
+
+REM Vérification de l'installation de Forge
+if not exist "%MC_DIR%\\versions\\%MC_VERSION%-forge%FORGE_VERSION%\\%MC_VERSION%-forge%FORGE_VERSION%.jar" (
+    echo.
+    echo ❌ Forge %FORGE_VERSION% pour Minecraft %MC_VERSION% n'est pas installé!
+    echo.
+    echo Veuillez installer Forge manuellement:
+    echo 1. Téléchargez l'installateur Forge depuis: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.12.2.html
+    echo 2. Lancez l'installateur et sélectionnez "Install client"
+    echo 3. Une fois l'installation terminée, relancez ce script.
+    echo.
+    pause
+    exit /b 1
+)
+
+REM Vérification que le mod est bien installé
+if not exist "%MODS_DIR%\\${archivesBaseName}-${version}.jar" (
+    echo.
+    echo ❌ Le mod AutoModpack n'est pas installé dans le dossier des mods!
+    echo.
+    echo Installation du mod...
+    mkdir "%MODS_DIR%" 2>nul
+    
+    copy "${jar.archivePath.toString().replace('\\', '\\\\')}" "%MODS_DIR%\\${archivesBaseName}-${version}.jar" >nul
+    
+    if exist "%MODS_DIR%\\${archivesBaseName}-${version}.jar" (
+        echo ✓ Mod AutoModpack installé avec succès.
+    ) else (
+        echo ❌ Échec de l'installation du mod. Veuillez l'installer manuellement.
+        pause
+        exit /b 1
+    )
+)
+
+echo.
+echo ✓ Mod AutoModpack trouvé dans le dossier des mods.
+echo.
+echo Lancement de Minecraft avec Forge...
+echo.
+echo Pour tester votre mod:
+echo 1. Créez un nouveau monde ou chargez un monde existant
+echo 2. Votre mod AutoModpack devrait être chargé automatiquement
+echo.
+
+REM Lancement du Minecraft Launcher
+start "" "%MC_DIR%\\launcher.jar"
+
+echo.
+echo Si le launcher ne s'ouvre pas, veuillez le lancer manuellement et sélectionner le profil Forge %MC_VERSION%.
+echo.
+pause
+"""
+        
+        // Script alternatif pour ceux qui utilisent MultiMC ou Prism Launcher
+        def launchMultiMCScript = new File(clientDir, "launch_with_multimc.bat")
+        launchMultiMCScript.text = """@echo off
+echo Ce script vous aide à configurer votre instance MultiMC ou Prism Launcher pour AutoModpack
+
+echo.
+echo ===== INSTRUCTIONS =====
+echo.
+echo 1. Assurez-vous d'avoir créé une instance Minecraft 1.12.2 avec Forge 14.23.5.2864 dans MultiMC/Prism Launcher
+echo 2. Copiez le mod AutoModpack dans le dossier des mods de votre instance:
+echo    %MULTIMC_PATH%\\instances\\NOM_INSTANCE\\mods\\${archivesBaseName}-${version}.jar
+echo.
+echo 3. Assurez-vous que l'instance est configurée pour utiliser Java 8
+echo    (Clic droit sur l'instance > Paramètres > Java > Spécifiez le chemin vers Java 8)
+echo.
+echo Le fichier JAR du mod se trouve à:
+echo ${jar.archivePath.toString().replace('\\', '\\\\')}
+echo.
+
+set /p MULTIMC_PATH=Entrez le chemin vers votre dossier MultiMC/Prism Launcher: 
+if not exist "%MULTIMC_PATH%" (
+    echo ❌ Chemin invalide!
+    pause
+    exit /b 1
+)
+
+set /p INSTANCE_NAME=Entrez le nom de votre instance Minecraft 1.12.2: 
+if not exist "%MULTIMC_PATH%\\instances\\%INSTANCE_NAME%" (
+    echo ❌ Instance non trouvée!
+    pause
+    exit /b 1
+)
+
+REM Création du dossier mods s'il n'existe pas
+mkdir "%MULTIMC_PATH%\\instances\\%INSTANCE_NAME%\\mods" 2>nul
+
+REM Copie du mod
+copy "${jar.archivePath.toString().replace('\\', '\\\\')}" "%MULTIMC_PATH%\\instances\\%INSTANCE_NAME%\\mods\\" >nul
+
+echo.
+echo ✓ Mod copié avec succès.
+echo Vous pouvez maintenant lancer l'instance depuis MultiMC/Prism Launcher.
+echo.
+pause
+"""
+        
+        // Fichier README pour expliquer comment lancer le client
+        def readmeFile = new File(clientDir, "README.txt")
+        readmeFile.text = """TESTER AUTOMODPACK AVEC UN CLIENT MINECRAFT 1.12.2
+==============================================
+
+Ce dossier contient des scripts pour faciliter le test du mod AutoModpack avec un client Minecraft.
+
+PRÉREQUIS:
+---------
+
+1. Java 8 installé sur votre système (obligatoire pour Forge 1.12.2)
+2. Minecraft Launcher officiel installé et configuré avec votre compte
+3. Forge 1.12.2-14.23.5.2864 installé sur votre launcher
+
+SCRIPTS DISPONIBLES:
+------------------
+
+- launch_minecraft_client.bat - Lance le client Minecraft officiel avec Forge
+- launch_with_multimc.bat - Configure une instance MultiMC/Prism Launcher
+
+CONFIGURATION MANUELLE:
+---------------------
+
+Si les scripts ne fonctionnent pas correctement, vous pouvez installer le mod manuellement:
+
+1. Localisez le fichier JAR du mod: 
+   ${jar.archivePath.toString().replace('\\', '\\\\')}
+
+2. Copiez-le dans le dossier des mods Minecraft:
+   %APPDATA%\\.minecraft\\mods\\1.12.2\\
+
+3. Lancez Minecraft avec le profil Forge 1.12.2
+
+RÉSOLUTION DES PROBLÈMES:
+------------------------
+
+- Si Forge n'est pas installé, téléchargez l'installateur depuis:
+  https://files.minecraftforge.net/maven/net/minecraftforge/forge/1.12.2-14.23.5.2864/forge-1.12.2-14.23.5.2864-installer.jar
+
+- Si vous voyez une erreur au démarrage, assurez-vous d'utiliser Java 8
+
+- Pour le débogage avancé, consultez les logs dans:
+  %APPDATA%\\.minecraft\\logs\\latest.log
+"""
+        
+        println "=============================================="
+        println "Configuration du client terminée!"
+        println "Les scripts de lancement sont disponibles dans: ${clientDir}"
+        println "=============================================="
+        
+        // Ouvrir le dossier client pour montrer les scripts disponibles
+        try {
+            def openFolderCommand = "explorer \"${clientDir.absolutePath}\""
+            openFolderCommand.execute()
+            println "Ouverture du dossier des scripts de lancement..."
+        } catch (Exception e) {
+            println "Impossible d'ouvrir le dossier. Vous pouvez y accéder manuellement: ${clientDir.absolutePath}"
+        }
+    }
+}
+
+// La tâche runClient dépend aussi de la configuration Java
+runClient.dependsOn setupJava8
+
+// Tâche pour générer les configurations de lancement VS Code
+task genVSCodeRuns {
+    group = 'IDE'
+    description = 'Génère les fichiers de configuration pour VS Code'
+    
+    doLast {
+        // Créer le répertoire .vscode s'il n'existe pas
+        def vscodeDir = new File(projectDir, ".vscode")
+        vscodeDir.mkdirs()
+        
+        // Générer le fichier launch.json
+        def launchJson = new File(vscodeDir, "launch.json")
+        launchJson.text = """{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Run Minecraft Client",
+            "request": "launch",
+            "mainClass": "GradleStart",
+            "projectName": "automodpack-1.12.2-forge",
+            "cwd": "${projectDir.toString().replace('\\', '/')}/run",
+            "vmArgs": "-Xmx2G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -Dfml.ignoreInvalidMinecraftCertificates=true -Dmcp.to.srg=${projectDir.toString().replace('\\', '/')}/build/createSrgToMcp/output.srg -Dmod.classes=${projectDir.toString().replace('\\', '/')}/build/classes/java/main -Dmain.class=net.minecraft.launchwrapper.Launch -Dmcp.mappings=snapshot_20171003 -Dforge.version=14.23.5.2864 -Dforge.group=net.minecraftforge -Dtweak.class=net.minecraftforge.fml.common.launcher.FMLTweaker -Dmc.version=1.12.2",
+            "args": "",
+            "env": {}
+        },
+        {
+            "type": "java",
+            "name": "Run Minecraft Server",
+            "request": "launch",
+            "mainClass": "GradleStartServer",
+            "projectName": "automodpack-1.12.2-forge",
+            "cwd": "${projectDir.toString().replace('\\', '/')}/run",
+            "vmArgs": "-Xmx2G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -Dfml.ignoreInvalidMinecraftCertificates=true -Dmcp.to.srg=${projectDir.toString().replace('\\', '/')}/build/createSrgToMcp/output.srg -Dmod.classes=${projectDir.toString().replace('\\', '/')}/build/classes/java/main -Dmain.class=net.minecraft.launchwrapper.Launch -Dmcp.mappings=snapshot_20171003 -Dforge.version=14.23.5.2864 -Dforge.group=net.minecraftforge -Dtweak.class=net.minecraftforge.fml.common.launcher.FMLServerTweaker -Dmc.version=1.12.2",
+            "args": "--nogui",
+            "env": {}
+        }
+    ]
+}"""
+        
+        // Générer le fichier tasks.json
+        def tasksJson = new File(vscodeDir, "tasks.json")
+        tasksJson.text = """{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build Project",
+            "type": "shell",
+            "command": "${System.getProperty('os.name').toLowerCase().contains('windows') ? '.\\\\gradlew.bat' : './gradlew'} build",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Run Setup Decompile",
+            "type": "shell",
+            "command": "${System.getProperty('os.name').toLowerCase().contains('windows') ? '.\\\\gradlew.bat' : './gradlew'} setupDecompWorkspace",
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Run Client",
+            "type": "shell",
+            "command": "${System.getProperty('os.name').toLowerCase().contains('windows') ? '.\\\\gradlew.bat' : './gradlew'} runClient",
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Run Server",
+            "type": "shell",
+            "command": "${System.getProperty('os.name').toLowerCase().contains('windows') ? '.\\\\gradlew.bat' : './gradlew'} runServer",
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Install To Minecraft",
+            "type": "shell",
+            "command": "${System.getProperty('os.name').toLowerCase().contains('windows') ? '.\\\\gradlew.bat' : './gradlew'} installToMinecraft",
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        }
+    ]
+}"""
+        
+        // Générer le fichier settings.json
+        def settingsJson = new File(vscodeDir, "settings.json")
+        if (!settingsJson.exists()) {
+            settingsJson.text = """{
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "java.compile.nullAnalysis.mode": "automatic",
+    "java.jdt.ls.java.home": "${System.getenv('JAVA_HOME') ?: ''}",
+    "java.import.gradle.java.home": "${System.getenv('JAVA8_HOME') ?: System.getenv('JAVA_HOME') ?: ''}"
+}"""
+        }
+        
+        // Générer le fichier extensions.json
+        def extensionsJson = new File(vscodeDir, "extensions.json")
+        if (!extensionsJson.exists()) {
+            extensionsJson.text = """{
+    "recommendations": [
+        "vscjava.vscode-java-pack",
+        "vscjava.vscode-gradle",
+        "redhat.java",
+        "vscjava.vscode-java-debug"
+    ]
+}"""
+        }
+        
+        println "=============================================="
+        println "Configuration VS Code générée avec succès!"
+        println "Vous pouvez maintenant lancer le client ou le serveur depuis VS Code."
+        println "=============================================="
+    }
+}
+
+// Script pour configurer VS Code pour ce projet spécifique
+task setupVSCode(dependsOn: 'genVSCodeRuns') {
+    group = 'IDE'
+    description = 'Configure VS Code pour ce projet'
+    
+    doLast {
+        println "VS Code a été configuré avec succès pour ce projet."
+        println "Assurez-vous d'avoir installé les extensions recommandées."
+    }
+}
+
+// Tâche pour générer les configurations de lancement pour IntelliJ IDEA
+task genIntellijRuns {
+    description = "Génère les configurations de lancement pour IntelliJ IDEA"
+    group = "ide"
+    
+    doLast {
+        // Création du dossier .idea s'il n'existe pas
+        def ideaDir = new File("$projectDir/.idea")
+        ideaDir.mkdirs()
+        
+        // Création du dossier .idea/runConfigurations
+        def runConfigsDir = new File("$ideaDir/runConfigurations")
+        runConfigsDir.mkdirs()
+        
+        // Configuration pour exécuter le client
+        def runClientConfig = new File(runConfigsDir, "RunClient.xml")
+        runClientConfig.text = """<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Run Client" type="Application" factoryName="Application">
+    <envs>
+      <env name="MCP_TO_SRG" value="${projectDir.toString().replace('\\', '/')}/build/createSrgToMcp/output.srg" />
+      <env name="MOD_CLASSES" value="${projectDir.toString().replace('\\', '/')}/build/classes/java/main" />
+      <env name="mainClass" value="net.minecraft.launchwrapper.Launch" />
+      <env name="MCP_MAPPINGS" value="snapshot_20171003" />
+      <env name="FORGE_VERSION" value="14.23.5.2864" />
+      <env name="assetIndex" value="1.12" />
+      <env name="assetDirectory" value="${System.getProperty('user.home').replace('\\', '/')}/.minecraft/assets" />
+      <env name="nativesDirectory" value="${projectDir.toString().replace('\\', '/')}/build/natives" />
+      <env name="FORGE_GROUP" value="net.minecraftforge" />
+      <env name="tweakClass" value="net.minecraftforge.fml.common.launcher.FMLTweaker" />
+      <env name="MC_VERSION" value="1.12.2" />
+    </envs>
+    <option name="MAIN_CLASS_NAME" value="GradleStart" />
+    <module name="automodpack-1.12.2-forge.main" />
+    <option name="VM_PARAMETERS" value="-Xmx2G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -Dfml.ignoreInvalidMinecraftCertificates=true" />
+    <option name="WORKING_DIRECTORY" value="${projectDir.toString().replace('\\', '/')}/run" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>"""
+
+        // Configuration pour exécuter le serveur
+        def runServerConfig = new File(runConfigsDir, "RunServer.xml")
+        runServerConfig.text = """<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Run Server" type="Application" factoryName="Application">
+    <envs>
+      <env name="MCP_TO_SRG" value="${projectDir.toString().replace('\\', '/')}/build/createSrgToMcp/output.srg" />
+      <env name="MOD_CLASSES" value="${projectDir.toString().replace('\\', '/')}/build/classes/java/main" />
+      <env name="mainClass" value="net.minecraft.launchwrapper.Launch" />
+      <env name="MCP_MAPPINGS" value="snapshot_20171003" />
+      <env name="FORGE_VERSION" value="14.23.5.2864" />
+      <env name="FORGE_GROUP" value="net.minecraftforge" />
+      <env name="tweakClass" value="net.minecraftforge.fml.common.launcher.FMLServerTweaker" />
+      <env name="MC_VERSION" value="1.12.2" />
+    </envs>
+    <option name="MAIN_CLASS_NAME" value="GradleStartServer" />
+    <module name="automodpack-1.12.2-forge.main" />
+    <option name="VM_PARAMETERS" value="-Xmx2G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -Dfml.ignoreInvalidMinecraftCertificates=true" />
+    <option name="WORKING_DIRECTORY" value="${projectDir.toString().replace('\\', '/')}/run" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>"""
+
+        println "=============================================="
+        println "Configurations IntelliJ IDEA générées avec succès!"
+        println "Vous pouvez maintenant utiliser les configurations de lancement dans IDEA."
+        println "=============================================="
+    }
+}

@@ -1,0 +1,110 @@
+buildscript {
+    repositories {
+        maven { url = "https://maven.minecraftforge.net/" }
+        maven { url = "https://files.minecraftforge.net/maven/" }
+        maven { url = "https://libraries.minecraft.net/" }
+        jcenter()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:2.3.4'
+    }
+}
+
+apply plugin: 'net.minecraftforge.gradle.forge'
+
+// Récupération des propriétés du projet
+version = project.getProperty('mod_version')
+group = project.getProperty('mod_group')
+archivesBaseName = project.getProperty('mod_id')
+
+// Configuration Java 8
+sourceCompatibility = targetCompatibility = '1.8'
+compileJava {
+    sourceCompatibility = targetCompatibility = '1.8'
+    options.encoding = 'UTF-8'
+}
+
+// Configuration Minecraft Forge
+minecraft {
+    version = project.getProperty('forge_versions')
+    runDir = "run"
+    mappings = "stable_39"
+    makeObfSourceJar = false
+    
+    // Augmentation des timeouts pour le téléchargement des dépendances
+    clientJvmArgs += [
+        '-Dhttp.socketTimeout=120000',
+        '-Dhttp.connectionTimeout=120000',
+        '-Dfml.ignoreInvalidMinecraftCertificates=true',
+        '-Dfml.ignorePatchDiscrepancies=true'
+    ]
+    
+    replace "@VERSION@", project.version
+}
+
+// Augmentation du timeout pour les téléchargements
+System.setProperty('http.connectionTimeout', '120000')
+System.setProperty('http.socketTimeout', '120000')
+
+// Repositories pour les dépendances
+repositories {
+    maven { url = "https://maven.minecraftforge.net/" }
+    maven { url = "https://files.minecraftforge.net/maven/" }
+    maven { url = "https://libraries.minecraft.net/" }
+    maven { url = "https://repo.maven.apache.org/maven2/" }
+    maven { url = "https://oss.sonatype.org/content/repositories/snapshots/" }
+    maven { url = "https://jitpack.io" }
+    mavenCentral()
+}
+
+dependencies {
+    // Ajoutez vos dépendances ici si nécessaire
+    // Pour les mods Forge complémentaires, utilisez :
+    // compile "some.group:artifact:version:classifier"
+    // Par exemple :
+    // compile "mezz.jei:jei_1.12.2:4.15.0.293"
+}
+
+// Processus de construction du fichier JAR
+processResources {
+    // Remplacements dans le fichier mcmod.info
+    inputs.property "version", project.version
+    inputs.property "mcversion", project.minecraft.version
+
+    from(sourceSets.main.resources.srcDirs) {
+        include 'mcmod.info'
+        // Remplacer la version et le mcversion
+        expand 'version':project.version, 'mcversion':project.minecraft.version
+    }
+        
+    // Copie de tout le reste normalement
+    from(sourceSets.main.resources.srcDirs) {
+        exclude 'mcmod.info'
+    }
+}
+
+// Tâche pour déboguer les problèmes de téléchargement
+task checkForgeSetup(type: Exec) {
+    group = "forge"
+    description = "Vérifie l'installation de Forge et la configuration du projet"
+    
+    // Commande à exécuter
+    if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+        commandLine 'cmd', '/c', 'echo', 'Vérification de la configuration de Forge...'
+    } else {
+        commandLine 'sh', '-c', 'echo "Vérification de la configuration de Forge..."'
+    }
+    
+    doLast {
+        println "Version Forge: ${project.getProperty('forge_versions')}"
+        println "Version du mod: ${project.version}"
+        println "Group du mod: ${project.group}"
+        println "ID du mod: ${archivesBaseName}"
+        println "Java Home: ${System.getProperty('java.home')}"
+        println "Chemin des mappings: ${minecraft.mappings}"
+    }
+}
+
+// Exécuter la vérification avant la compilation
+classes.dependsOn checkForgeSetup

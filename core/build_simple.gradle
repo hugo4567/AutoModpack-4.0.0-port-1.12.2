@@ -1,0 +1,25 @@
+apply plugin: 'java'
+
+sourceCompatibility = targetCompatibility = '1.8'
+
+version = '4.0.0-beta13'
+group = 'pl.skidam'
+archivesBaseName = 'automodpack-core'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly 'org.apache.logging.log4j:log4j-core:2.8.1'
+    compileOnly 'com.google.code.gson:gson:2.8.0'
+}
+
+compileJava {
+    sourceCompatibility = targetCompatibility = '1.8'
+    options.encoding = 'UTF-8'
+}
+
+jar {
+    archiveFileName = archivesBaseName + '.jar'
+}

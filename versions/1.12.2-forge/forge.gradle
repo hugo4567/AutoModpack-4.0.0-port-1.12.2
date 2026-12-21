@@ -1,0 +1,41 @@
+// Configuration ForgeGradle pour le lancement du client et du serveur de test
+// Documentation: https://mcforge.readthedocs.io/en/latest/gettingstarted/
+
+// Lors du changement de version Forge, mettez à jour ces valeurs
+minecraft {
+    version = "1.12.2-14.23.5.2864"
+    runDir = "run"
+    
+    // Le mapping à utiliser pour déobfusquer le code Minecraft
+    mappings = "snapshot_20171003"
+    
+    // Configuration de l'environnement de développement
+    makeObfSourceJar = false
+    
+    // Configuration du comportement de ForgeGradle
+    clientJvmArgs = ["-Xmx2G", "-XX:+UseG1GC", "-XX:+UnlockExperimentalVMOptions"]
+    serverJvmArgs = ["-Xmx2G", "-XX:+UseG1GC", "-XX:+UnlockExperimentalVMOptions"]
+}
+
+// Si ce fichier est chargé, nous allons configurer ForgeGradle
+if (project.plugins.findPlugin("net.minecraftforge.gradle.forge") != null) {
+    println "ForgeGradle détecté, configuration de l'environnement de développement..."
+    
+    minecraft {
+        // Configuration des propriétés pour le lancement du client
+        replace "@VERSION@", project.version
+        replace "@MC_VERSION@", "1.12.2"
+    }
+    
+    // Configuration des tâches runClient et runServer
+    runClient {
+        workingDirectory = file("run/client")
+        jvmArgs "-Xmx2G", "-XX:+UseG1GC", "-XX:+UnlockExperimentalVMOptions"
+        args "--username", "Dev"
+    }
+    
+    runServer {
+        workingDirectory = file("run/server")
+        jvmArgs "-Xmx2G", "-XX:+UseG1GC", "-XX:+UnlockExperimentalVMOptions"
+    }
+}

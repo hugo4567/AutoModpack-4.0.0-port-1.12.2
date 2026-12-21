@@ -1,0 +1,129 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = "https://maven.minecraftforge.net/" }
+    }
+    dependencies {
+        classpath group: "net.minecraftforge.gradle", name: "ForgeGradle", version: "6.0.+"
+    }
+}
+
+allprojects {
+    apply plugin: 'java'
+    
+    version = "4.0.0-beta13"
+    group = "pl.skidam"
+
+    sourceCompatibility = targetCompatibility = '1.8'
+    
+    repositories {
+        mavenCentral()
+        maven { url = "https://maven.minecraftforge.net/" }
+    }
+}
+
+subprojects {
+    tasks.withType(JavaCompile) {
+        options.encoding = 'UTF-8'
+    }
+}
+
+project(":core") {
+    // Shared logic
+}
+
+// project(":loader-core") - disabled for 1.12.2-forge build (has its own implementation)
+// sourceCompatibility = targetCompatibility = '1.8'
+// dependencies {
+//     implementation project(":core")
+// }
+
+project(":versions:1.12.2-forge") {
+    apply plugin: 'net.minecraftforge.gradle'
+
+    sourceCompatibility = targetCompatibility = '1.8'
+
+    dependencies {
+        minecraft 'net.minecraftforge:forge:1.12.2-14.23.5.2864'
+        implementation project(":core")
+    }
+
+    minecraft {
+        mappings channel: 'stable', version: '39-1.12'
+        
+        runs {
+            client {
+                workingDirectory project.file('run')
+                property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
+                property 'forge.logging.console.level', 'debug'
+                jvmArgs = ['-Xmx2G']
+            }
+            server {
+                workingDirectory project.file('run')
+                property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
+                property 'forge.logging.console.level', 'debug'
+            }
+        }
+    }
+
+    jar {
+        manifest {
+            attributes(
+                'FMLCorePlugin': 'pl.skidam.automodpack_loader_core_forge.ForgeLoadingPlugin',
+                'FMLCorePluginContainsFMLMod': 'true'
+            )
+        }
+    }
+
+    processResources {
+        filesMatching("mcmod.info") {
+            expand(version: project.version)
+        }
+    }
+
+    task runClientLegacy(type: JavaExec) {
+        group = "forgegradle runs"
+        main = "net.minecraftforge.legacydev.MainClient"
+        classpath = sourceSets.main.runtimeClasspath
+        workingDir = project.file('run')
+        executable = "C:/Program Files/Eclipse Adoptium/jdk-8.0.472.8-hotspot/bin/java.exe"
+        
+        jvmArgs = [
+            "-Dforge.logging.console.level=debug",
+            "-Dforge.logging.markers=SCAN,REGISTRIES,REGISTRYDUMP",
+            "-Dnet.minecraftforge.gradle.GradleStart.csvDir=${project.buildDir}/extractMappings",
+            "-Dnet.minecraftforge.gradle.GradleStart.srg.notch-srg=${project.buildDir}/createLegacyObf2Srg/output.srg",
+            "-Xmx2G"
+        ]
+        
+        environment([
+            "MCP_TO_SRG": "${project.buildDir}/createSrgToMcp/output.srg",
+            "MOD_CLASSES": project.sourceSets.main.output.asPath,
+            "mainClass": "net.minecraft.launchwrapper.Launch",
+            "MCP_MAPPINGS": "stable_39-1.12",
+            "FORGE_VERSION": "14.23.5.2864",
+            "assetIndex": "1.12",
+            "assetDirectory": "${System.getProperty('user.home')}/.gradle/caches/forge_gradle/assets",
+            "nativesDirectory": "${project.buildDir}/natives",
+            "FORGE_GROUP": "net.minecraftforge",
+            "tweakClass": "net.minecraftforge.fml.common.launcher.FMLTweaker",
+            "MC_VERSION": "1.12.2"
+        ])
+
+        args = [
+            "--version", "1.12.2",
+            "--assetIndex", "1.12",
+            "--assetsDir", "${System.getProperty('user.home')}/.gradle/caches/forge_gradle/assets",
+            "--accessToken", "0",
+            "--userProperties", "[]",
+            "--tweakClass", "net.minecraftforge.fml.common.launcher.FMLTweaker"
+        ]
+    }
+}
+
+// Task to run 1.12.2 client from root project
+task run12(type: GradleBuild) {
+    group = "forgegradle runs"
+    description = "Run Minecraft 1.12.2 Forge client"
+    tasks = [':versions:1.12.2-forge:runClient']
+}

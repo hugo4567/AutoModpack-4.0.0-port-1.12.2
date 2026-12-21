@@ -1,0 +1,18 @@
+[
+  {
+    "modid": "automodpack",
+    "name": "AutoModpack",
+    "description": "Automatic modpack downloader and updater - Simplified version for 1.12.2",
+    "version": "4.0.0-beta13-for-1.12.2",
+    "mcversion": "1.12.2",
+    "url": "https://github.com/Skidamek/AutoModpack",
+    "updateUrl": "",
+    "authorList": ["Skidam"],
+    "credits": "",
+    "logoFile": "",
+    "screenshots": [],
+    "dependencies": [],
+    "requiredMods": [],
+    "useDependencyInformation": true
+  }
+]

@@ -1,0 +1,107 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = uri("https://maven.minecraftforge.net") }
+    }
+    dependencies {
+        classpath("net.minecraftforge.gradle:ForgeGradle:2.3-SNAPSHOT")
+    }
+}
+
+apply(plugin = "net.minecraftforge.gradle.forge")
+apply(plugin = "com.github.johnrengelman.shadow")
+
+base {
+    archivesName.set(property("mod_id") as String + "-" + project.name)
+    version = property("mod_version") as String
+    group = property("mod_group") as String
+}
+
+configure<net.minecraftforge.gradle.user.UserBaseExtension> {
+    version = "1.12.2-14.23.5.2864"
+    runDir = "run"
+    mappings = "stable_39"
+    makeObfSourceJar = false
+    replace("@VERSION@", project.version)
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    "compile"(project(":core"))
+    "compile"(project(":loader-core"))
+    "compile"("org.apache.logging.log4j:log4j-core:2.8.1")
+    "compile"("com.google.code.gson:gson:2.8.0")
+    "compile"("io.netty:netty-all:4.1.9.Final")
+    "testCompile"("junit:junit:4.12")
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+    withSourcesJar()
+}
+
+sourceSets {
+    main {
+        java {
+            srcDirs("src/main/java")
+            destinationDirectory.set(file("build/classes/java/main"))
+        }
+        resources {
+            srcDirs("src/main/resources")
+        }
+        output.resourcesDir = file("build/classes/java/main")
+    }
+}
+
+tasks.withType<JavaCompile> {
+    options.encoding = "UTF-8"
+    options.compilerArgs = listOf("-proc:none")
+    destinationDirectory.set(file("build/classes/java/main"))
+}
+
+configure<net.minecraftforge.gradle.user.UserBaseExtension> {
+    version = "1.12.2-14.23.5.2864"
+    runDir = "run"
+    mappings = "stable_39"
+    makeObfSourceJar = false
+    replace("@VERSION@", project.version)
+    srgExtra("PK: pl/skidam/automodpack_loader_core_forge pl/skidam/automodpack_loader_core_forge")
+}
+
+tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar") {
+    archiveBaseName.set("automodpack-1.12.2-forge")
+    configurations = listOf(project.configurations.getByName("compile"))
+    manifest {
+        attributes(
+            "Specification-Title" to "AutoModpack",
+            "Specification-Vendor" to "Skidam",
+            "Specification-Version" to "4.0.0-beta13",
+            "Implementation-Title" to "AutoModpack",
+            "Implementation-Vendor" to "Skidam",
+            "Implementation-Version" to "4.0.0-beta13"
+        )
+    }
+}
+
+tasks.named<Jar>("jar") {
+    manifest {
+        attributes(
+            "Specification-Title" to "AutoModpack",
+            "Specification-Vendor" to "Skidam",
+            "Specification-Version" to "4.0.0-beta13",
+            "Implementation-Title" to "AutoModpack",
+            "Implementation-Vendor" to "Skidam",
+            "Implementation-Version" to "4.0.0-beta13"
+        )
+    }
+}
+
+tasks.named("assemble") {
+    dependsOn("shadowJar")
+}
