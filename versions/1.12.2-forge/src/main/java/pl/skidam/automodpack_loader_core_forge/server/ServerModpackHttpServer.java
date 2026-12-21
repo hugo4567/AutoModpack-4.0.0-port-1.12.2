@@ -21,6 +21,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.CodeSource;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -35,20 +39,30 @@ public final class ServerModpackHttpServer {
 
     private final Path modsDirectory;
     private final String modpackName;
+    private final Set<String> selectedMods;
     private HttpServer server;
     private ExecutorService executor;
 
-    public ServerModpackHttpServer(Path modsDirectory) {
-        this(modsDirectory, DEFAULT_MODPACK_NAME);
-    }
+    /**
+     * Enables per-connection filtering: when a client sends its FML handshake mod list,
+     * only the JARs that client actually needs are served (and listed in the manifest).
+     */
+    private volatile boolean handshakeAware;
 
-    public ServerModpackHttpServer(Path modsDirectory, String modpackName) {
+    /** Current per-client JAR selection; equals {@link #selectedMods} when not filtering. */
+    private volatile Set<String> activeSelectedMods;
+
+    public ServerModpackHttpServer(Path modsDirectory, String modpackName, Set<String> selectedMods) {
         if (modpackName == null || !modpackName.matches("[A-Za-z0-9._-]+")
                 || ".".equals(modpackName) || "..".equals(modpackName)) {
             throw new IllegalArgumentException("Invalid modpack name");
         }
+        if (selectedMods == null) {
+            throw new IllegalArgumentException("Selected mods must not be null");
+        }
         this.modsDirectory = modsDirectory.toAbsolutePath().normalize();
         this.modpackName = modpackName;
+        this.selectedMods = Collections.unmodifiableSet(new HashSet<>(selectedMods));
     }
 
     public synchronized void start(int port) throws IOException {
@@ -80,6 +94,44 @@ public final class ServerModpackHttpServer {
             throw new IllegalStateException("Server file service is not running");
         }
         return server.getAddress().getPort();
+    }
+
+    public synchronized void setHandshakeAware(boolean handshakeAware) {
+        this.handshakeAware = handshakeAware;
+        if (!handshakeAware) {
+            this.activeSelectedMods = Collections.emptySet();
+        }
+    }
+
+    /**
+     * Serves only the JAR files required by a specific client, identified by its FML
+     * handshake mod list. Called from the handshake hook before Forge kicks the client.
+     */
+    public synchronized void prepareForClient(Map<String, String> clientMods) {
+        if (!handshakeAware) {
+            return;
+        }
+        try {
+            Set<String> required = ServerModpackSelector.selectRequiredJarsForClient(
+                    modsDirectory, ServerModpackConfig.load(
+                            modsDirectory.getParent().resolve("config/automodpack/server-modpack.json")),
+                    clientMods);
+            LOGGER.info("AutoModpack will synchronize {} JAR(s) with the connecting client ({} client mods)",
+                    required.size(), clientMods.size());
+            this.activeSelectedMods = required;
+        } catch (Exception e) {
+            LOGGER.warn("Could not select client-specific JARs; serving the preselected set instead", e);
+            this.activeSelectedMods = selectedMods;
+        }
+    }
+
+    /** JARs currently servable: the per-client selection when filtering, else the preselection. */
+    private Set<String> currentSelectedMods() {
+        Set<String> active = activeSelectedMods;
+        if (handshakeAware && active != null) {
+            return active;
+        }
+        return selectedMods;
     }
 
     public synchronized void stop() {
@@ -130,14 +182,16 @@ public final class ServerModpackHttpServer {
         content.modpackName = modpackName;
 
         Path root = modsDirectory.toRealPath();
+        Set<String> servable = currentSelectedMods();
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(root)) {
             for (Path entry : entries) {
-                if (!isServableMod(entry, root)) {
+                String fileName = entry.getFileName().toString();
+                if (!servable.contains(fileName) || !isServableMod(entry, root)) {
                     continue;
                 }
 
                 ConfigManager.ServerModpackFile file = new ConfigManager.ServerModpackFile();
-                file.file = "/mods/" + entry.getFileName().toString();
+                file.file = "/mods/" + fileName;
                 file.sha1 = ModpackUtils.calculateSha1(entry);
                 file.size = Long.toString(Files.size(entry));
                 file.type = "mod";
@@ -159,7 +213,8 @@ public final class ServerModpackHttpServer {
 
         Path root = modsDirectory.toRealPath();
         Path candidate = root.resolve(fileName).normalize();
-        if (!candidate.getParent().equals(root) || !isServableMod(candidate, root)) {
+        if (!currentSelectedMods().contains(fileName) || !candidate.getParent().equals(root)
+                || !isServableMod(candidate, root)) {
             sendResponse(exchange, 404, new byte[0], "text/plain; charset=UTF-8");
             return;
         }
@@ -174,7 +229,8 @@ public final class ServerModpackHttpServer {
 
     private boolean isServableMod(Path candidate, Path root) throws IOException {
         if (Files.isSymbolicLink(candidate) || !Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)
-                || !candidate.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")) {
+                || !candidate.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")
+                || !currentSelectedMods().contains(candidate.getFileName().toString())) {
             return false;
         }
 

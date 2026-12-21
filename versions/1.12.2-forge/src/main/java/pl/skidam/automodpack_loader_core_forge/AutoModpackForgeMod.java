@@ -14,7 +14,10 @@ import pl.skidam.automodpack_loader_core_forge.config.ConfigManager;
 import pl.skidam.automodpack_loader_core_forge.loader.LoaderManager;
 import pl.skidam.automodpack_loader_core_forge.loader.ModpackLoader;
 import pl.skidam.automodpack_loader_core_forge.preload.Preload;
+import pl.skidam.automodpack_loader_core_forge.server.HandshakeSyncManager;
+import pl.skidam.automodpack_loader_core_forge.server.ServerModpackConfig;
 import pl.skidam.automodpack_loader_core_forge.server.ServerModpackHttpServer;
+import pl.skidam.automodpack_loader_core_forge.server.ServerModpackSelector;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,6 +27,7 @@ import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * Classe principale du mod AutoModpack pour Forge 1.12.2
@@ -157,7 +161,18 @@ public class AutoModpackForgeMod {
 
         if (!ForgeSide.isClient()) {
             Path serverModsDirectory = gameDirectory.resolve("mods");
-            startServerModpackHttpServer(readServerPort(gameDirectory), serverModsDirectory);
+            try {
+                ServerModpackConfig config = ServerModpackConfig.load(
+                        gameDirectory.resolve("config/automodpack/server-modpack.json"));
+                Set<String> selectedMods = ServerModpackSelector.selectForgeRequiredMods(serverModsDirectory, config);
+                LOGGER.info("AutoModpack selected {} server mod JAR(s) for client synchronization", selectedMods.size());
+                startServerModpackHttpServer(readServerPort(gameDirectory), serverModsDirectory, selectedMods);
+                if (serverModpackHttpServer != null) {
+                    HandshakeSyncManager.getInstance().attach(serverModpackHttpServer);
+                }
+            } catch (IOException e) {
+                LOGGER.error("Could not safely select server mod JARs; AutoModpack file service will not start", e);
+            }
         }
     }
 
@@ -185,14 +200,15 @@ public class AutoModpackForgeMod {
         }
     }
 
-    private void startServerModpackHttpServer(int minecraftPort, Path modsDirectory) {
+    private void startServerModpackHttpServer(int minecraftPort, Path modsDirectory, Set<String> selectedMods) {
         if (minecraftPort < 0 || minecraftPort >= 65535) {
             LOGGER.warn("Cannot start AutoModpack file service for invalid Minecraft port {}", minecraftPort);
             return;
         }
 
         try {
-            serverModpackHttpServer = new ServerModpackHttpServer(modsDirectory);
+            serverModpackHttpServer = new ServerModpackHttpServer(
+                    modsDirectory, ServerModpackHttpServer.DEFAULT_MODPACK_NAME, selectedMods);
             serverModpackHttpServer.start(minecraftPort + 1);
         } catch (IOException e) {
             LOGGER.error("Could not start AutoModpack file service on port {}", minecraftPort + 1, e);

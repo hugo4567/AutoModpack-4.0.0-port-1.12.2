@@ -1,0 +1,57 @@
+name: Auto Release (Dev Build)
+
+# A chaque push sur master : tests -> build -> mise a jour d'une pre-release
+# roulante "dev-build" avec le dernier JAR, toujours pret sur GitHub.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: auto-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+    secrets: inherit
+
+  build:
+    needs: tests
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+
+  release-dev:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: build-artifacts
+          path: release-assets
+
+      - name: List assets
+        run: ls -la release-assets
+
+      - name: Update rolling dev pre-release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: dev-build
+          name: "Dev Build ${{ github.run_number }} (latest)"
+          prerelease: true
+          allowUpdates: true
+          removeArtifacts: true
+          artifacts: "release-assets/*.jar"
+          body: |
+            Build automatique de la derniere version poussee sur `master`.
+
+            - Commit : ${{ github.sha }}
+            - Run : #${{ github.run_number }}
+            - Branche : ${{ github.ref_name }}
+
+            JAR de developpement (non signe), pret a l'emploi.
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -56,7 +56,8 @@ class ServerModpackHttpServerTest {
         Files.write(modsDirectory.resolve("automodpack-1.12.2-forge.jar"), bytes("automodpack"));
         Files.write(modsDirectory.resolve("not-a-mod.txt"), bytes("not-a-mod"));
 
-        server = new ServerModpackHttpServer(modsDirectory);
+        server = new ServerModpackHttpServer(modsDirectory, ServerModpackHttpServer.DEFAULT_MODPACK_NAME,
+                expectedMods.keySet());
         server.start(0);
     }
 
@@ -96,6 +97,21 @@ class ServerModpackHttpServerTest {
         assertEquals(404, getStatus("/file/server/mods/%2e%2e"));
         assertEquals(404, getStatus("/file/server/mods/%2e%2e%2fsecret.jar"));
         assertEquals(404, getStatus("/file/server/mods/missing.jar"));
+    }
+
+    @Test
+    void doesNotServeFilesOutsideTheSelectedManifest() throws Exception {
+        server.stop();
+        server = new ServerModpackHttpServer(temporaryDirectory.resolve("server/mods"), "server",
+                java.util.Collections.singleton("Chisel.jar"));
+        server.start(0);
+
+        ConfigManager.ServerModpackContent manifest = ModpackUtils.fetchServerModpackContent(manifestUrl());
+
+        assertEquals(1, manifest.list.size());
+        assertEquals("/mods/Chisel.jar", manifest.list.get(0).file);
+        assertEquals(404, getStatus("/file/server/mods/Harvest.jar"));
+        assertEquals(200, getStatus("/file/server/mods/Chisel.jar"));
     }
 
     private String manifestUrl() {

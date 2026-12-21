@@ -27,6 +27,7 @@ on:
 
 jobs:
   show_action_parameters:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     steps:
       - name: Show action parameters
@@ -38,18 +39,20 @@ jobs:
           EOF
 
   matrix_prep:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     uses: ./.github/workflows/matrix_prep.yml
     with:
       target_subproject: ${{ github.event.inputs.target_subproject }}
 
   build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     uses: ./.github/workflows/build.yml
     secrets: inherit
     with:
-      target_subproject: ${{ github.event.inputs.target_subproject }}
       release: true
 
   release:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     needs:
       - matrix_prep
       - build

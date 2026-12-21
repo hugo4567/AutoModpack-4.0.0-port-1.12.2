@@ -2,23 +2,11 @@ name: step.tests
 
 on:
   workflow_dispatch:
-    inputs:
-      target_subproject:
-        description: The subproject name(s) of the specified Minecraft version to be tested
-        type: string
-        required: false
-        default: '1.12.2-forge'
   workflow_call:
-    inputs:
-      target_subproject:
-        description: See release.yml, leave it empty to build all
-        type: string
-        required: false
-        default: ''
 
 jobs:
   tests:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK 21
@@ -31,12 +19,24 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
+            ~/.gradle/caches
             ~/.gradle/wrapper
-            ./.gradle/loom-cache
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties', '**/gradle.properties', '**/*.accesswidener', 'settings.json') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', '**/gradle-wrapper.properties', '**/gradle.properties') }}
           restore-keys: |
-            gradle-${{ runner.os }}
+            gradle-${{ runner.os }}-
+            gradle-
+
       - name: Run tests
         run: |
           chmod +x gradlew
-          ./gradlew :versions:1.12.2-forge:test
+          ./gradlew :core:test :versions:1.12.2-forge:test --no-daemon --console=plain
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            core/build/reports/tests/
+            versions/1.12.2-forge/build/reports/tests/
+          if-no-files-found: ignore

@@ -18,7 +18,10 @@ public class ForgeLoadingPlugin implements IFMLLoadingPlugin {
 
     @Override
     public String[] getASMTransformerClass() {
-        return new String[] { ClientConnectionTransformer.class.getName() };
+        return new String[] {
+                ClientConnectionTransformer.class.getName(),
+                pl.skidam.automodpack_loader_core_forge.server.HandshakeTransformer.class.getName()
+        };
     }
 
     @Override

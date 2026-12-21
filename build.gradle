@@ -26,6 +26,29 @@ subprojects {
     tasks.withType(JavaCompile) {
         options.encoding = 'UTF-8'
     }
+
+    // OneDrive synchronise periodiquement le dossier build et verrouille les
+    // fichiers, ce qui casse le "clean up output files" de Gradle.
+    // Nettoyage tolerant : si un fichier est verrouille, on reessaie puis on continue.
+    tasks.named('compileJava') {
+        doFirst {
+            def outDir = destinationDirectory.get().asFile
+            if (outDir.exists()) {
+                def tryDelete = { File f ->
+                    int attempts = 0
+                    while (f.exists() && attempts < 3) {
+                        try {
+                            if (f.isDirectory()) { f.deleteDir() } else { f.delete() }
+                        } catch (Exception ignored) {
+                            attempts++
+                            sleep(300)
+                        }
+                    }
+                }
+                outDir.listFiles()?.each { File f -> tryDelete(f) }
+            }
+        }
+    }
 }
 
 project(":core") {
@@ -46,6 +69,19 @@ project(":versions:1.12.2-forge") {
     dependencies {
         minecraft 'net.minecraftforge:forge:1.12.2-14.23.5.2864'
         implementation project(":core")
+
+        // Tests unitaires (JUnit 5 + compatibilite JUnit 4 pour PreloadServerSyncTest)
+        testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.2'
+        testImplementation 'junit:junit:4.13.2'
+        testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.2'
+        testRuntimeOnly 'org.junit.vintage:junit-vintage-engine:5.9.2'
+    }
+
+    test {
+        useJUnitPlatform()
+        testLogging {
+            events "passed", "skipped", "failed"
+        }
     }
 
     minecraft {

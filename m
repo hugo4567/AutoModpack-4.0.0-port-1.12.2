@@ -16,4 +16,9 @@
             }
         ]
     }
-]
+].\llama-server.exe -m ".\Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf" `
+  -ngl 99 -fa on -c 65536 `
+  --load-mode mmap --lazy-mode on `
+  -ot per_layer_token_embd=CPU `
+  --spec-type draft-mtp --spec-draft-n-max 2 `
+  --jinja --port 8080

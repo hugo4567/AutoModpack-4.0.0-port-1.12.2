@@ -7,6 +7,7 @@
 
 **AutoModpack** is a Minecraft modification that aims to simplify the process of managing modpacks. Designed for private **servers**. With this mod, players no longer have to manually update each mod or the entire modpack to achieve parity with the server. This tedious task is handled automatically, making the gaming experience more seamless and enjoyable.
 
+It's a mod to sync all 1.12 mods on a server into the Client.  
 PORT FOR 1.12 VERSIONS
 
 [(OUTDATED) Showcase (YouTube video)](https://youtu.be/lPPzaNPn8g8)
