@@ -1,3 +1,9 @@
+// Permet a Gradle de telecharger automatiquement le JDK 8 requis par
+// ForgeGradle pour Minecraft 1.12.2, quel que soit l'OS (CI Linux incluse).
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
+}
+
 include(":core")
 // include(":loader-core") - disabled for 1.12.2-forge build (has its own implementation)
 // project(":loader-core").projectDir = file("loader/core")
