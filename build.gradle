@@ -30,22 +30,37 @@ subprojects {
     // OneDrive synchronise periodiquement le dossier build et verrouille les
     // fichiers, ce qui casse le "clean up output files" de Gradle.
     // Nettoyage tolerant : si un fichier est verrouille, on reessaie puis on continue.
-    tasks.named('compileJava') {
-        doFirst {
-            def outDir = destinationDirectory.get().asFile
-            if (outDir.exists()) {
-                def tryDelete = { File f ->
-                    int attempts = 0
-                    while (f.exists() && attempts < 3) {
-                        try {
-                            if (f.isDirectory()) { f.deleteDir() } else { f.delete() }
-                        } catch (Exception ignored) {
-                            attempts++
-                            sleep(300)
-                        }
+    def tolerantClean = { File outDir ->
+        if (outDir != null && outDir.exists()) {
+            def tryDelete = { File f ->
+                int attempts = 0
+                while (f.exists() && attempts < 3) {
+                    try {
+                        if (f.isDirectory()) { f.deleteDir() } else { f.delete() }
+                    } catch (Exception ignored) {
+                        attempts++
+                        sleep(300)
                     }
                 }
-                outDir.listFiles()?.each { File f -> tryDelete(f) }
+            }
+            outDir.listFiles()?.each { File f -> tryDelete(f) }
+        }
+    }
+
+    tasks.named('compileJava') {
+        doFirst {
+            tolerantClean(destinationDirectory.get().asFile)
+        }
+    }
+
+    // Meme nettoyage tolerant pour les sorties de processResources/processTestResources
+    // (build/resources/main et build/resources/test), egalement verrouillables par OneDrive.
+    tasks.matching { it.name == 'processResources' || it.name == 'processTestResources' }.configureEach { task ->
+        doFirst {
+            try {
+                tolerantClean(task.destinationDir)
+            } catch (Exception ignored) {
+                // destinationDir indisponible : on laisse Gradle gerer
             }
         }
     }

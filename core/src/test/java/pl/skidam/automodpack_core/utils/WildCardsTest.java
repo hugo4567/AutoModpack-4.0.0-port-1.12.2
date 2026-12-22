@@ -29,8 +29,12 @@ class WildCardsTest {
     @Test
     void matchesAnExactConfiguredPath() throws Exception {
         Path file = Files.createFile(testFilesDir.resolve("included.txt"));
-        String pattern = "/" + file.toString().replace(File.separator, "/");
-            WildCards wildCards = new WildCards(Arrays.asList(pattern), Collections.emptySet());
+        // Normalise le chemin pour les deux OS : sur Windows le chemin absolu
+        // commence par "C:/..." (préfixe "/" requis), sur Linux il commence
+        // déjà par "/" (un double "//" casserait la comparaison dans WildCards).
+        String path = file.toString().replace(File.separator, "/");
+        String pattern = path.startsWith("/") ? path : "/" + path;
+        WildCards wildCards = new WildCards(Arrays.asList(pattern), Collections.emptySet());
 
         assertTrue(wildCards.isMatch(file.toString()));
     }
@@ -38,8 +42,11 @@ class WildCardsTest {
     @Test
     void rejectsBlacklistedExactPath() throws Exception {
         Path file = Files.createFile(testFilesDir.resolve("excluded.txt"));
-        String pattern = "!/" + file.toString().replace(File.separator, "/");
-            WildCards wildCards = new WildCards(Arrays.asList(pattern), Collections.emptySet());
+        String path = file.toString().replace(File.separator, "/");
+        // Le marqueur "!" de blacklist doit précéder le "/" (WildCards vérifie
+        // startsWith("!") sur la chaîne entière).
+        String pattern = "!" + (path.startsWith("/") ? "" : "/") + path;
+        WildCards wildCards = new WildCards(Arrays.asList(pattern), Collections.emptySet());
 
         assertFalse(wildCards.isMatch(file.toString()));
     }
