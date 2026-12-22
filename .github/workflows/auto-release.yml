@@ -45,7 +45,7 @@ jobs:
           prerelease: true
           allowUpdates: true
           removeArtifacts: true
-          artifacts: "release-assets/*.jar"
+          artifacts: "release-assets/**/*.jar"
           body: |
             Build automatique de la derniere version poussee sur `master`.
 
